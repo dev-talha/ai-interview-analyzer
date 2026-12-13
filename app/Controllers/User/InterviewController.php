@@ -145,4 +145,40 @@ class InterviewController extends Controller
         $data = json_decode($response, true);
         echo json_encode(['text' => $data['text'] ?? '']);
     }
+
+    public function proctor(): void
+    {
+        requireAuth();
+        header('Content-Type: application/json');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            http_response_code(405);
+            echo json_encode(['ok' => false, 'error' => 'Method not allowed']);
+            return;
+        }
+
+        $raw = file_get_contents('php://input');
+        $payload = json_decode($raw ?: '', true);
+        if (!is_array($payload)) {
+            $payload = $_POST;
+        }
+
+        $sessionId = (int)($payload['session_id'] ?? 0);
+        $eventType = trim((string)($payload['event_type'] ?? ''));
+        $detail = trim((string)($payload['detail'] ?? ''));
+
+        if ($sessionId <= 0 || !in_array($eventType, ['tab_switch', 'window_blur', 'paste'], true)) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'error' => 'Invalid proctoring event']);
+            return;
+        }
+
+        $counts = InterviewSession::recordProctoringEvent($sessionId, (int)auth()['id'], $eventType, $detail);
+        if ($counts === null) {
+            http_response_code(404);
+            echo json_encode(['ok' => false, 'error' => 'Active session not found']);
+            return;
+        }
+
+        echo json_encode(['ok' => true, 'counts' => $counts]);
+    }
 }

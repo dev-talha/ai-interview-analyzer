@@ -10,15 +10,34 @@
   <div class="card-body p-0">
     <div class="table-responsive">
       <table class="table align-middle mb-0 text-nowrap">
-        <thead class="table-light"><tr><th class="ps-4">User</th><th>Category</th><th>Score</th><th>Level</th><th>Date</th><th class="text-end pe-4">Actions</th></tr></thead>
+        <thead class="table-light"><tr><th class="ps-4">User</th><th>Category</th><th>Score</th><th>Integrity</th><th>Level</th><th>Date</th><th class="text-end pe-4">Actions</th></tr></thead>
         <tbody>
           <?php if(!$sessions): ?>
-             <tr><td colspan="6" class="text-center py-4 text-muted">No reports found.</td></tr>
-          <?php else: foreach ($sessions as $session): ?>
+             <tr><td colspan="7" class="text-center py-4 text-muted">No reports found.</td></tr>
+          <?php else: foreach ($sessions as $session):
+            $tabSw = (int)($session['tab_switch_count'] ?? 0);
+            $blurCnt = (int)($session['window_blur_count'] ?? 0);
+            $pasteCnt = (int)($session['paste_count'] ?? 0);
+            $flagSum = $tabSw + $blurCnt + $pasteCnt;
+          ?>
           <tr>
             <td class="ps-4"><?= e($session['full_name']) ?></td>
             <td><?= e($session['category_name']) ?></td>
-            <td><?= e((string) $session['overall_score']) ?>%</td>
+            <td>
+              <?= e((string) $session['overall_score']) ?>%
+              <?php if (!empty($session['timed_out'])): ?>
+                <span class="badge text-bg-warning text-dark ms-1">Timed Out</span>
+              <?php endif; ?>
+            </td>
+            <td>
+              <?php if ($flagSum === 0): ?>
+                <span class="badge text-bg-success">Clean</span>
+              <?php else: ?>
+                <span class="badge text-bg-danger" title="Tab switches: <?= $tabSw ?>, Window leaves: <?= $blurCnt ?>, Pastes: <?= $pasteCnt ?>">
+                  ⚠ Tab: <?= $tabSw ?> | Blur: <?= $blurCnt ?> | Paste: <?= $pasteCnt ?>
+                </span>
+              <?php endif; ?>
+            </td>
             <td><span class="badge text-bg-light border"><?= e($session['performance_level'] ?: 'Started') ?></span></td>
             <td><?= formatDate($session['created_at']) ?></td>
             <td class="text-end pe-4">

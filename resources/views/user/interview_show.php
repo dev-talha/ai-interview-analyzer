@@ -19,6 +19,7 @@ $hasTimer = isset($remainingSeconds) && $remainingSeconds !== null;
   <div class="progress mt-2" style="height: 6px;">
     <div id="examProgressBar" class="progress-bar bg-primary" role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
   </div>
+  <div id="proctorWarning" class="alert alert-warning py-2 px-3 small mt-2 mb-0 d-none" role="alert"></div>
 </div>
 <form method="post" action="/interview/submit" id="examForm" onsubmit="showLoading()">
   <input type="hidden" name="_token" value="<?= csrf_token() ?>">
@@ -394,4 +395,68 @@ function stopRecording() {
     }, 1000);
 })();
 <?php endif; ?>
+
+(function initExamProctoring() {
+    const sessionId = <?= (int)$session['id'] ?>;
+    const warningEl = document.getElementById('proctorWarning');
+    const formEl = document.getElementById('examForm');
+    let isSubmitting = false;
+    let lastBlurAt = 0;
+    let lastHiddenAt = 0;
+
+    if (formEl) {
+        formEl.addEventListener('submit', () => { isSubmitting = true; });
+    }
+
+    const showProctorWarning = (counts) => {
+        if (!warningEl || !counts) return;
+        const total = (counts.tab_switch_count || 0) + (counts.window_blur_count || 0) + (counts.paste_count || 0);
+        if (total <= 0) return;
+        warningEl.innerHTML = '⚠ <strong>Exam Monitoring Active:</strong> Tab switch / window leave / paste activity is logged for review. ' +
+            '(Tab switches: <strong>' + (counts.tab_switch_count || 0) + '</strong>, ' +
+            'Window leaves: <strong>' + (counts.window_blur_count || 0) + '</strong>, ' +
+            'Pastes: <strong>' + (counts.paste_count || 0) + '</strong>)';
+        warningEl.classList.remove('d-none');
+    };
+
+    const sendEvent = (eventType, detail = '') => {
+        if (isSubmitting) return;
+        fetch('/interview/proctor', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            keepalive: true,
+            body: JSON.stringify({ session_id: sessionId, event_type: eventType, detail: detail })
+        })
+        .then(r => r.ok ? r.json() : null)
+        .then(data => {
+            if (data && data.counts) showProctorWarning(data.counts);
+        })
+        .catch(() => {});
+    };
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden && !isSubmitting) {
+            lastHiddenAt = Date.now();
+            sendEvent('tab_switch', 'Switched tab or minimized browser');
+        }
+    });
+
+    window.addEventListener('blur', () => {
+        const now = Date.now();
+        if (isSubmitting || (now - lastBlurAt) < 2000 || (now - lastHiddenAt) < 1000) return;
+        lastBlurAt = now;
+        setTimeout(() => {
+            if (!document.hidden && !document.hasFocus() && !isSubmitting) {
+                sendEvent('window_blur', 'Focus left exam window');
+            }
+        }, 300);
+    });
+
+    document.querySelectorAll('textarea[id^="answer_"]').forEach((ta) => {
+        ta.addEventListener('paste', (e) => {
+            const pasted = (e.clipboardData && e.clipboardData.getData('text')) ? e.clipboardData.getData('text') : '';
+            sendEvent('paste', 'Question ' + ta.id.replace('answer_', '') + ' (' + pasted.length + ' chars)');
+        });
+    });
+})();
 </script>

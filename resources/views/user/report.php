@@ -10,7 +10,39 @@
         <p class="text-secondary"><?= formatDate($session['created_at']) ?></p>
         <div class="score-ring mb-3"><span><?= e((string) $session['overall_score']) ?>%</span></div>
         <div class="badge text-bg-primary mb-3"><?= e($session['performance_level']) ?></div>
+        <?php if (!empty($session['timed_out'])): ?>
+          <div class="badge text-bg-warning text-dark mb-3 ms-1">Auto-Submitted (Time Up)</div>
+        <?php endif; ?>
         <p><?= e($session['final_feedback']) ?></p>
+
+        <?php if ((auth()['role'] ?? '') === 'admin'):
+          $tabSw = (int)($session['tab_switch_count'] ?? 0);
+          $blurCnt = (int)($session['window_blur_count'] ?? 0);
+          $pasteCnt = (int)($session['paste_count'] ?? 0);
+          $pLogs = json_decode((string)($session['proctoring_logs'] ?? '[]'), true) ?: [];
+        ?>
+        <div class="mt-3 pt-3 border-top">
+          <div class="fw-semibold small mb-2">Exam Integrity &amp; Proctoring</div>
+          <div class="d-flex flex-wrap gap-1 mb-2">
+            <span class="badge <?= $tabSw > 0 ? 'text-bg-danger' : 'text-bg-light border' ?>">Tab Switches: <?= $tabSw ?></span>
+            <span class="badge <?= $blurCnt > 0 ? 'text-bg-warning text-dark' : 'text-bg-light border' ?>">Window Leaves: <?= $blurCnt ?></span>
+            <span class="badge <?= $pasteCnt > 0 ? 'text-bg-danger' : 'text-bg-light border' ?>">Pastes: <?= $pasteCnt ?></span>
+          </div>
+          <?php if ($pLogs): ?>
+            <div class="small text-secondary" style="max-height: 180px; overflow-y: auto;">
+              <?php foreach ($pLogs as $log): ?>
+                <div class="border-bottom py-1">
+                  <strong><?= e($log['type'] ?? '') ?></strong>
+                  <?php if (!empty($log['detail'])): ?> — <?= e($log['detail']) ?><?php endif; ?>
+                  <span class="text-muted ms-1">(<?= e($log['at'] ?? '') ?>)</span>
+                </div>
+              <?php endforeach; ?>
+            </div>
+          <?php else: ?>
+            <div class="small text-success">No suspicious activity recorded.</div>
+          <?php endif; ?>
+        </div>
+        <?php endif; ?>
       </div>
     </div>
   </div>

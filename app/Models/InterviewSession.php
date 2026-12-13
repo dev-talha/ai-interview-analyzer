@@ -24,6 +24,58 @@ class InterviewSession extends Model
         $stmt->execute($data + ['id' => $id]);
     }
 
+    public static function recordProctoringEvent(int $sessionId, int $userId, string $eventType, string $detail = ''): ?array
+    {
+        $session = self::find($sessionId);
+        if (!$session || (int)$session['user_id'] !== $userId || ($session['session_status'] ?? '') !== 'started') {
+            return null;
+        }
+
+        $logs = [];
+        if (!empty($session['proctoring_logs'])) {
+            $decoded = json_decode((string)$session['proctoring_logs'], true);
+            if (is_array($decoded)) {
+                $logs = $decoded;
+            }
+        }
+
+        $logs[] = [
+            'type' => $eventType,
+            'detail' => mb_substr(trim($detail), 0, 200),
+            'at' => date('Y-m-d H:i:s'),
+        ];
+        if (count($logs) > 100) {
+            $logs = array_slice($logs, -100);
+        }
+
+        $tabInc = $eventType === 'tab_switch' ? 1 : 0;
+        $blurInc = $eventType === 'window_blur' ? 1 : 0;
+        $pasteInc = $eventType === 'paste' ? 1 : 0;
+
+        $stmt = self::db()->prepare(
+            'UPDATE interview_sessions
+             SET tab_switch_count = tab_switch_count + :tab_inc,
+                 window_blur_count = window_blur_count + :blur_inc,
+                 paste_count = paste_count + :paste_inc,
+                 proctoring_logs = :logs
+             WHERE id = :id AND user_id = :user_id'
+        );
+        $stmt->execute([
+            'tab_inc' => $tabInc,
+            'blur_inc' => $blurInc,
+            'paste_inc' => $pasteInc,
+            'logs' => json_encode($logs, JSON_UNESCAPED_UNICODE),
+            'id' => $sessionId,
+            'user_id' => $userId,
+        ]);
+
+        return [
+            'tab_switch_count' => (int)$session['tab_switch_count'] + $tabInc,
+            'window_blur_count' => (int)$session['window_blur_count'] + $blurInc,
+            'paste_count' => (int)$session['paste_count'] + $pasteInc,
+        ];
+    }
+
     public static function forUser(int $userId): array
     {
         $sql = 'SELECT s.*, c.category_name FROM interview_sessions s JOIN categories c ON c.id = s.category_id WHERE s.user_id = :user_id ORDER BY s.id DESC';

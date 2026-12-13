@@ -33,6 +33,7 @@ $router->post('/interview/start', [InterviewController::class, 'store']);
 $router->get('/interview/show', [InterviewController::class, 'show']);
 $router->post('/interview/submit', [InterviewController::class, 'submit']);
 $router->post('/interview/transcribe', [InterviewController::class, 'transcribe']);
+$router->post('/interview/proctor', [InterviewController::class, 'proctor']);
 $router->get('/history', [HistoryController::class, 'index']);
 $router->get('/history/view', [HistoryController::class, 'show']);
 $router->get('/profile', [ProfileController::class, 'edit']);

@@ -9,14 +9,17 @@ class InterviewSession extends Model
 
     public static function create(array $data): int
     {
-        $stmt = self::db()->prepare('INSERT INTO interview_sessions (user_id, category_id, total_questions, answered_questions, session_status) VALUES (:user_id, :category_id, :total_questions, 0, "started")');
+        $stmt = self::db()->prepare(
+            'INSERT INTO interview_sessions (user_id, category_id, total_questions, duration_minutes, started_at, expires_at, answered_questions, session_status)
+             VALUES (:user_id, :category_id, :total_questions, :duration_minutes, :started_at, :expires_at, 0, "started")'
+        );
         $stmt->execute($data);
         return (int) self::db()->lastInsertId();
     }
 
     public static function complete(int $id, array $data): void
     {
-        $sql = 'UPDATE interview_sessions SET answered_questions=:answered_questions, overall_score=:overall_score, performance_level=:performance_level, final_feedback=:final_feedback, strengths=:strengths, weaknesses=:weaknesses, suggestions=:suggestions, session_status="completed" WHERE id=:id';
+        $sql = 'UPDATE interview_sessions SET answered_questions=:answered_questions, overall_score=:overall_score, performance_level=:performance_level, final_feedback=:final_feedback, strengths=:strengths, weaknesses=:weaknesses, suggestions=:suggestions, timed_out=:timed_out, submitted_at=NOW(), session_status="completed" WHERE id=:id';
         $stmt = self::db()->prepare($sql);
         $stmt->execute($data + ['id' => $id]);
     }

@@ -6,16 +6,20 @@ use App\Models\InterviewSession;
 
 class InterviewService
 {
-    public function finalize(int $sessionId, array $questions, array $answers): void
+    public function finalize(int $sessionId, array $questions, array $answers, bool $timedOut = false): void
     {
         $ollama = new OllamaService();
         $allScores = [];
         $strengths = [];
         $weaknesses = [];
         $suggestions = [];
+        $answeredCount = 0;
 
         foreach ($questions as $question) {
             $answerText = trim($answers[$question['id']] ?? '');
+            if ($answerText !== '') {
+                $answeredCount++;
+            }
             $result = $ollama->analyzeAnswer($sessionId, (int) $question['id'], $question['question_text'], $answerText);
             $allScores[] = $result['total_score'];
             $strengths[] = 'Q' . $question['id'] . ': ' . $result['feedback'];
@@ -40,13 +44,14 @@ class InterviewService
         $level = $overall >= 80 ? 'Excellent' : ($overall >= 65 ? 'Good' : ($overall >= 50 ? 'Average' : 'Needs Improvement'));
 
         InterviewSession::complete($sessionId, [
-            'answered_questions' => count($questions),
+            'answered_questions' => $answeredCount,
             'overall_score' => $overall,
             'performance_level' => $level,
-            'final_feedback' => "Overall performance is {$level}. The candidate showed promise with opportunities to improve structure, specificity, and confidence.",
+            'final_feedback' => ($timedOut ? '[Auto-submitted on time limit] ' : '') . "Overall performance is {$level}. The candidate showed promise with opportunities to improve structure, specificity, and confidence.",
             'strengths' => implode("\n", $strengths),
             'weaknesses' => implode("\n", $weaknesses),
             'suggestions' => implode("\n", $suggestions),
+            'timed_out' => $timedOut ? 1 : 0,
         ]);
     }
 }

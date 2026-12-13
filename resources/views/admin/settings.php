@@ -54,6 +54,11 @@
             <input type="number" name="questions_per_session" min="1" max="100" class="form-control" value="<?= e($s['questions_per_session'] ?? '30') ?>">
             <div class="form-text">Default: 30 questions per department/category (or all active questions if fewer exist).</div>
         </div>
+        <div class="col-md-6">
+            <label class="form-label">Exam Time Limit (Minutes)</label>
+            <input type="number" name="exam_duration_minutes" min="0" max="240" class="form-control" value="<?= e($s['exam_duration_minutes'] ?? '40') ?>">
+            <div class="form-text">e.g. 40 or 60 minutes (auto-submits when time ends; set 0 for no limit).</div>
+        </div>
 
         <div class="col-12 mt-5">
             <h4 class="h5 mb-3 border-bottom pb-2">Speech-To-Text (STT) Settings</h4>

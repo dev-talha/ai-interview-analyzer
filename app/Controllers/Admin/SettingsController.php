@@ -17,8 +17,10 @@ class SettingsController extends Controller
     {
         requireAdmin();
         $questionsPerSession = max(1, min(100, (int)($_POST['questions_per_session'] ?? 30)));
+        $examDurationMinutes = max(0, min(240, (int)($_POST['exam_duration_minutes'] ?? 40)));
         Setting::upsertMany([
             'questions_per_session' => (string)$questionsPerSession,
+            'exam_duration_minutes' => (string)$examDurationMinutes,
             'ollama_mode' => trim($_POST['ollama_mode'] ?? 'local'),
             'ollama_api_key' => trim($_POST['ollama_api_key'] ?? ''),
             'ollama_enabled' => isset($_POST['ollama_enabled']) ? 'true' : 'false',

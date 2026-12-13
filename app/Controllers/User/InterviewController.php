@@ -20,15 +20,22 @@ class InterviewController extends Controller
         requireAuth();
         $categoryId = (int) ($_POST['category_id'] ?? 0);
         $questionLimit = max(1, min(100, (int) config('questions_per_session', 30)));
+        $durationMinutes = max(0, min(240, (int) config('exam_duration_minutes', 40)));
         $questions = Question::byCategory($categoryId, $questionLimit);
         if (!$questions) {
             flash('error', 'No active questions found in this category.');
             redirect('/interview/start');
         }
+        $startedAt = date('Y-m-d H:i:s');
+        $expiresAt = $durationMinutes > 0 ? date('Y-m-d H:i:s', time() + ($durationMinutes * 60)) : null;
+
         $sessionId = InterviewSession::create([
             'user_id' => auth()['id'],
             'category_id' => $categoryId,
             'total_questions' => count($questions),
+            'duration_minutes' => $durationMinutes,
+            'started_at' => $startedAt,
+            'expires_at' => $expiresAt,
         ]);
         $_SESSION['interview_questions'][$sessionId] = $questions;
         redirect('/interview/show?session=' . $sessionId);
@@ -40,25 +47,48 @@ class InterviewController extends Controller
         $sessionId = (int) ($_GET['session'] ?? 0);
         $session = InterviewSession::find($sessionId);
         $questions = $_SESSION['interview_questions'][$sessionId] ?? [];
-        if (!$session || !$questions) {
+        if (!$session || !$questions || (int)$session['user_id'] !== (int)auth()['id']) {
             flash('error', 'Interview session not found.');
             redirect('/dashboard');
         }
-        $this->render('user/interview_show', ['session' => $session, 'questions' => $questions]);
+        if (($session['session_status'] ?? '') === 'completed') {
+            redirect('/history/view?id=' . $sessionId);
+        }
+
+        $remainingSeconds = null;
+        if (!empty($session['expires_at'])) {
+            $remainingSeconds = max(0, strtotime((string)$session['expires_at']) - time());
+        }
+
+        $this->render('user/interview_show', [
+            'session' => $session,
+            'questions' => $questions,
+            'remainingSeconds' => $remainingSeconds,
+        ]);
     }
 
     public function submit(): void
     {
         requireAuth();
         $sessionId = (int) ($_POST['session_id'] ?? 0);
+        $session = InterviewSession::find($sessionId);
         $questions = $_SESSION['interview_questions'][$sessionId] ?? [];
-        if (!$questions) {
+        if (!$session || !$questions || (int)$session['user_id'] !== (int)auth()['id']) {
             flash('error', 'Session expired. Please start again.');
             redirect('/dashboard');
         }
-        (new InterviewService())->finalize($sessionId, $questions, $_POST['answers'] ?? []);
+        if (($session['session_status'] ?? '') === 'completed') {
+            redirect('/history/view?id=' . $sessionId);
+        }
+
+        $timedOut = ($_POST['timed_out'] ?? '0') === '1';
+        if (!$timedOut && !empty($session['expires_at']) && time() > (strtotime((string)$session['expires_at']) + 15)) {
+            $timedOut = true;
+        }
+
+        (new InterviewService())->finalize($sessionId, $questions, $_POST['answers'] ?? [], $timedOut);
         unset($_SESSION['interview_questions'][$sessionId]);
-        flash('success', 'Interview analyzed successfully.');
+        flash($timedOut ? 'warning' : 'success', $timedOut ? 'Time expired — submitted answers were analyzed automatically.' : 'Interview analyzed successfully.');
         redirect('/history/view?id=' . $sessionId);
     }
 

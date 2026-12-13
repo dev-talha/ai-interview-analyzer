@@ -1,19 +1,29 @@
-<?php $sttApproach = config('stt_approach', 'browser'); $totalQs = count($questions); ?>
-<div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
-  <div>
-    <h1 class="h3 mb-1">Interview Session #<?= $session['id'] ?></h1>
-    <p class="text-secondary mb-0">Answer each question thoughtfully. Submit once all answers are complete.</p>
+<?php
+$sttApproach = config('stt_approach', 'browser');
+$totalQs = count($questions);
+$hasTimer = isset($remainingSeconds) && $remainingSeconds !== null;
+?>
+<div class="sticky-top bg-body-tertiary py-2 mb-3 border-bottom" style="z-index: 1020;">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <div>
+      <h1 class="h4 mb-0">Interview Session #<?= $session['id'] ?></h1>
+      <p class="text-secondary small mb-0">Answer all questions before submitting<?= $hasTimer ? ' or before the timer expires' : '' ?>.</p>
+    </div>
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+      <?php if ($hasTimer): ?>
+        <span id="examTimerBadge" class="badge text-bg-dark px-3 py-2 fs-6 font-monospace">⏱ --:--</span>
+      <?php endif; ?>
+      <span class="badge text-bg-light border px-3 py-2 fs-6" id="answeredCounter">0 / <?= $totalQs ?> Answered</span>
+    </div>
   </div>
-  <div class="d-flex align-items-center gap-2">
-    <span class="badge text-bg-light border px-3 py-2 fs-6" id="answeredCounter">0 / <?= $totalQs ?> Answered</span>
+  <div class="progress mt-2" style="height: 6px;">
+    <div id="examProgressBar" class="progress-bar bg-primary" role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
   </div>
-</div>
-<div class="progress mb-4" style="height: 8px;">
-  <div id="examProgressBar" class="progress-bar bg-primary" role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
 </div>
 <form method="post" action="/interview/submit" id="examForm" onsubmit="showLoading()">
   <input type="hidden" name="_token" value="<?= csrf_token() ?>">
   <input type="hidden" name="session_id" value="<?= $session['id'] ?>">
+  <input type="hidden" name="timed_out" id="timedOutInput" value="0">
   <div class="row g-4">
     <?php foreach ($questions as $index => $question): ?>
     <div class="col-12">
@@ -321,4 +331,67 @@ function stopRecording() {
 
     updateProgress();
 })();
+
+<?php if ($hasTimer): ?>
+(function initExamTimer() {
+    let remaining = <?= (int)$remainingSeconds ?>;
+    const badge = document.getElementById('examTimerBadge');
+    const form = document.getElementById('examForm');
+    const timedOutInput = document.getElementById('timedOutInput');
+    let submitted = false;
+
+    const formatTime = (secs) => {
+        const s = Math.max(0, secs);
+        const hrs = Math.floor(s / 3600);
+        const mins = Math.floor((s % 3600) / 60);
+        const remS = s % 60;
+        const mm = String(mins).padStart(2, '0');
+        const ss = String(remS).padStart(2, '0');
+        return hrs > 0 ? String(hrs).padStart(2, '0') + ':' + mm + ':' + ss : mm + ':' + ss;
+    };
+
+    const autoSubmitExam = () => {
+        if (submitted || !form) return;
+        submitted = true;
+        if (isRecording) {
+            try { stopRecording(); } catch (_) {}
+        }
+        document.querySelectorAll('textarea[id^="answer_"]').forEach(t => t.removeAttribute('required'));
+        if (timedOutInput) timedOutInput.value = '1';
+        if (badge) {
+            badge.className = 'badge text-bg-danger px-3 py-2 fs-6 font-monospace';
+            badge.textContent = '⏱ 00:00 (Auto-submitting...)';
+        }
+        showLoading();
+        form.submit();
+    };
+
+    const render = () => {
+        if (!badge) return;
+        badge.textContent = '⏱ ' + formatTime(remaining);
+        if (remaining <= 300) {
+            badge.className = 'badge text-bg-danger px-3 py-2 fs-6 font-monospace';
+        } else if (remaining <= 600) {
+            badge.className = 'badge text-bg-warning text-dark px-3 py-2 fs-6 font-monospace';
+        } else {
+            badge.className = 'badge text-bg-dark px-3 py-2 fs-6 font-monospace';
+        }
+    };
+
+    render();
+    if (remaining <= 0) {
+        autoSubmitExam();
+        return;
+    }
+
+    const timerId = setInterval(() => {
+        remaining--;
+        render();
+        if (remaining <= 0) {
+            clearInterval(timerId);
+            autoSubmitExam();
+        }
+    }, 1000);
+})();
+<?php endif; ?>
 </script>

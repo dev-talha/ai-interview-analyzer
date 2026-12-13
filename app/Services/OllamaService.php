@@ -5,6 +5,8 @@ use App\Models\AILog;
 
 class OllamaService
 {
+    private bool $providerUnreachable = false;
+
     public function analyzeAnswer(int $sessionId, int $questionId, string $question, string $answer): array
     {
         $prompt = $this->buildPrompt($question, $answer);
@@ -18,6 +20,9 @@ class OllamaService
 
         if (trim($answer) === '') {
             $parsed = $this->fallbackScores($question, $answer, 'No answer was provided.');
+            $responseText = json_encode($parsed, JSON_PRETTY_PRINT);
+        } elseif ($this->providerUnreachable) {
+            $parsed = $this->fallbackScores($question, $answer, 'AI provider unreachable; fast fallback used.');
             $responseText = json_encode($parsed, JSON_PRETTY_PRINT);
         } elseif (filter_var(config('ollama_enabled', env('OLLAMA_ENABLED', 'true')), FILTER_VALIDATE_BOOL)) {
             $error = '';
@@ -45,9 +50,11 @@ class OllamaService
                     CURLOPT_RETURNTRANSFER => true,
                     CURLOPT_HTTPHEADER => $headers,
                     CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_UNICODE),
+                    CURLOPT_CONNECTTIMEOUT => 4,
                     CURLOPT_TIMEOUT => (int) config('ollama_timeout', env('OLLAMA_TIMEOUT', '60')),
                 ]);
                 $result = curl_exec($ch);
+                $errno = curl_errno($ch);
                 $error = curl_error($ch);
                 curl_close($ch);
 
@@ -55,6 +62,8 @@ class OllamaService
                     $decoded = json_decode($result, true);
                     $responseText = $decoded['response'] ?? $result;
                     $parsed = $this->decodeJsonText((string)$responseText);
+                } elseif (in_array($errno, [CURLE_COULDNT_CONNECT, CURLE_COULDNT_RESOLVE_HOST, CURLE_OPERATION_TIMEDOUT], true)) {
+                    $this->providerUnreachable = true;
                 }
             }
 
@@ -101,6 +110,7 @@ class OllamaService
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
             CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_UNICODE),
+            CURLOPT_CONNECTTIMEOUT => 5,
             CURLOPT_TIMEOUT => (int) config('ollama_timeout', env('OLLAMA_TIMEOUT', '60')),
         ]);
         $result = curl_exec($ch);

@@ -224,6 +224,7 @@ async function startGroqSTT(btn, textarea, qId) {
 
             const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
             const formData = new FormData();
+            formData.append('_token', '<?= csrf_token() ?>');
             formData.append('audio', audioBlob, 'recording.webm');
 
             try {
@@ -421,11 +422,16 @@ function stopRecording() {
 
     const sendEvent = (eventType, detail = '') => {
         if (isSubmitting) return;
+        const body = new URLSearchParams();
+        body.append('_token', '<?= csrf_token() ?>');
+        body.append('session_id', String(sessionId));
+        body.append('event_type', eventType);
+        body.append('detail', detail);
         fetch('/interview/proctor', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
             keepalive: true,
-            body: JSON.stringify({ session_id: sessionId, event_type: eventType, detail: detail })
+            body: body.toString()
         })
         .then(r => r.ok ? r.json() : null)
         .then(data => {

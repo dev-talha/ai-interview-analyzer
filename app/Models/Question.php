@@ -32,6 +32,29 @@ class Question extends Model
         return $stmt->fetchAll();
     }
 
+    public static function byIds(array $ids): array
+    {
+        $cleanIds = array_values(array_unique(array_filter(array_map('intval', $ids), fn($v) => $v > 0)));
+        if (!$cleanIds) {
+            return [];
+        }
+        $placeholders = implode(',', array_fill(0, count($cleanIds), '?'));
+        $stmt = self::db()->prepare("SELECT * FROM questions WHERE id IN ({$placeholders})");
+        $stmt->execute($cleanIds);
+        $rows = $stmt->fetchAll();
+        $byId = [];
+        foreach ($rows as $row) {
+            $byId[(int)$row['id']] = $row;
+        }
+        $ordered = [];
+        foreach ($cleanIds as $id) {
+            if (isset($byId[$id])) {
+                $ordered[] = $byId[$id];
+            }
+        }
+        return $ordered;
+    }
+
     public static function withCategory(): array
     {
         $sql = 'SELECT q.*, c.category_name FROM questions q JOIN categories c ON c.id = q.category_id ORDER BY q.id DESC';

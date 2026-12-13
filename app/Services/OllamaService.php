@@ -136,6 +136,18 @@ class OllamaService
         return is_array($decoded) ? $decoded : null;
     }
 
+    public function checkReadiness(): array
+    {
+        if (!filter_var(config('ollama_enabled', env('OLLAMA_ENABLED', 'true')), FILTER_VALIDATE_BOOL)) {
+            return ['ok' => false, 'error' => 'AI Evaluation is disabled in Admin Settings.'];
+        }
+        $res = $this->testConnection();
+        if (!($res['ok'] ?? false)) {
+            return ['ok' => false, 'error' => $res['error'] ?: 'AI provider is not reachable.'];
+        }
+        return ['ok' => true, 'error' => ''];
+    }
+
     public function testConnection(): array
     {
         $mode = (string) config('ollama_mode', 'local');
@@ -146,7 +158,7 @@ class OllamaService
             }
             $url = 'https://generativelanguage.googleapis.com/v1beta/models?key=' . urlencode($apiKey);
             $ch = curl_init($url);
-            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10]);
+            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 3, CURLOPT_TIMEOUT => 5]);
             $result = curl_exec($ch);
             $error = curl_error($ch);
             $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -162,7 +174,7 @@ class OllamaService
         $url = rtrim((string) config('ollama_base_url', env('OLLAMA_BASE_URL', 'http://host.docker.internal:11434')), '/') . '/api/tags';
         $ch = curl_init($url);
         
-        $options = [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10];
+        $options = [CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 3, CURLOPT_TIMEOUT => 5];
         if ($mode === 'cloud' && config('ollama_api_key', '')) {
             $options[CURLOPT_HTTPHEADER] = ['Authorization: Bearer ' . config('ollama_api_key', '')];
         }

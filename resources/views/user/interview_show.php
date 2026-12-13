@@ -409,6 +409,13 @@ function stopRecording() {
         formEl.addEventListener('submit', () => { isSubmitting = true; });
     }
 
+    window.addEventListener('beforeunload', (e) => {
+        if (!isSubmitting) {
+            e.preventDefault();
+            e.returnValue = '';
+        }
+    });
+
     const showProctorWarning = (counts) => {
         if (!warningEl || !counts) return;
         const total = (counts.tab_switch_count || 0) + (counts.window_blur_count || 0) + (counts.paste_count || 0);

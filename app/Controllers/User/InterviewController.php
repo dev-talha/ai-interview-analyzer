@@ -6,18 +6,29 @@ use App\Models\Category;
 use App\Models\InterviewSession;
 use App\Models\Question;
 use App\Services\InterviewService;
+use App\Services\OllamaService;
 
 class InterviewController extends Controller
 {
     public function create(): void
     {
         requireAuth();
-        $this->render('user/interview_start', ['categories' => Category::all('id ASC')]);
+        $apiStatus = (new OllamaService())->checkReadiness();
+        $this->render('user/interview_start', [
+            'categories' => Category::all('id ASC'),
+            'apiStatus' => $apiStatus,
+        ]);
     }
 
     public function store(): void
     {
         requireAuth();
+        $apiStatus = (new OllamaService())->checkReadiness();
+        if (!($apiStatus['ok'] ?? false)) {
+            flash('error', 'AI API is not connected (' . ($apiStatus['error'] ?? 'Unknown error') . '). Please inform the Administrator.');
+            redirect('/interview/start');
+        }
+
         $categoryId = (int) ($_POST['category_id'] ?? 0);
         $questionLimit = max(1, min(100, (int) config('questions_per_session', 30)));
         $durationMinutes = max(0, min(240, (int) config('exam_duration_minutes', 40)));
@@ -28,11 +39,13 @@ class InterviewController extends Controller
         }
         $startedAt = date('Y-m-d H:i:s');
         $expiresAt = $durationMinutes > 0 ? date('Y-m-d H:i:s', time() + ($durationMinutes * 60)) : null;
+        $questionIds = array_map(fn($q) => (int)$q['id'], $questions);
 
         $sessionId = InterviewSession::create([
             'user_id' => auth()['id'],
             'category_id' => $categoryId,
             'total_questions' => count($questions),
+            'question_ids' => json_encode($questionIds),
             'duration_minutes' => $durationMinutes,
             'started_at' => $startedAt,
             'expires_at' => $expiresAt,
@@ -41,18 +54,42 @@ class InterviewController extends Controller
         redirect('/interview/show?session=' . $sessionId);
     }
 
+    private function loadSessionQuestions(array $session): array
+    {
+        $sessionId = (int)$session['id'];
+        if (!empty($_SESSION['interview_questions'][$sessionId])) {
+            return $_SESSION['interview_questions'][$sessionId];
+        }
+        if (!empty($session['question_ids'])) {
+            $ids = json_decode((string)$session['question_ids'], true);
+            if (is_array($ids) && $ids) {
+                $qs = Question::byIds($ids);
+                if ($qs) {
+                    $_SESSION['interview_questions'][$sessionId] = $qs;
+                    return $qs;
+                }
+            }
+        }
+        return [];
+    }
+
     public function show(): void
     {
         requireAuth();
         $sessionId = (int) ($_GET['session'] ?? 0);
         $session = InterviewSession::find($sessionId);
-        $questions = $_SESSION['interview_questions'][$sessionId] ?? [];
-        if (!$session || !$questions || (int)$session['user_id'] !== (int)auth()['id']) {
+        if (!$session || (int)$session['user_id'] !== (int)auth()['id']) {
             flash('error', 'Interview session not found.');
             redirect('/dashboard');
         }
         if (($session['session_status'] ?? '') === 'completed') {
             redirect('/history/view?id=' . $sessionId);
+        }
+
+        $questions = $this->loadSessionQuestions($session);
+        if (!$questions) {
+            flash('error', 'Interview questions could not be restored. Please start a new session.');
+            redirect('/dashboard');
         }
 
         $remainingSeconds = null;
@@ -72,13 +109,18 @@ class InterviewController extends Controller
         requireAuth();
         $sessionId = (int) ($_POST['session_id'] ?? 0);
         $session = InterviewSession::find($sessionId);
-        $questions = $_SESSION['interview_questions'][$sessionId] ?? [];
-        if (!$session || !$questions || (int)$session['user_id'] !== (int)auth()['id']) {
+        if (!$session || (int)$session['user_id'] !== (int)auth()['id']) {
             flash('error', 'Session expired. Please start again.');
             redirect('/dashboard');
         }
         if (($session['session_status'] ?? '') === 'completed') {
             redirect('/history/view?id=' . $sessionId);
+        }
+
+        $questions = $this->loadSessionQuestions($session);
+        if (!$questions) {
+            flash('error', 'Session expired. Please start again.');
+            redirect('/dashboard');
         }
 
         $timedOut = ($_POST['timed_out'] ?? '0') === '1';

@@ -30,11 +30,19 @@
         <h2 class="h5 mb-3">Recent Sessions</h2>
         <?php if (!$sessions): ?>
           <p class="text-secondary mb-0">No interviews completed yet.</p>
-        <?php else: foreach ($sessions as $session): ?>
-          <a href="/history/view?id=<?= $session['id'] ?>" class="text-decoration-none text-reset d-block border rounded-4 p-3 mb-3 hover-card">
-            <div class="d-flex justify-content-between">
+        <?php else: foreach ($sessions as $session):
+          $isStarted = ($session['session_status'] ?? '') === 'started';
+          $canResume = $isStarted && !empty($session['question_ids']) && (empty($session['expires_at']) || strtotime((string)$session['expires_at']) > time());
+          $targetUrl = $canResume ? '/interview/show?session=' . $session['id'] : '/history/view?id=' . $session['id'];
+        ?>
+          <a href="<?= $targetUrl ?>" class="text-decoration-none text-reset d-block border rounded-4 p-3 mb-3 hover-card">
+            <div class="d-flex justify-content-between align-items-center">
               <strong><?= e($session['category_name']) ?></strong>
-              <span class="badge text-bg-light"><?= e($session['performance_level'] ?: 'Started') ?></span>
+              <?php if ($canResume): ?>
+                <span class="badge text-bg-warning text-dark">Resume Exam →</span>
+              <?php else: ?>
+                <span class="badge text-bg-light"><?= e($session['performance_level'] ?: ($isStarted ? 'Expired / Incomplete' : 'Completed')) ?></span>
+              <?php endif; ?>
             </div>
             <div class="small text-secondary mt-2"><?= formatDate($session['created_at']) ?></div>
           </a>

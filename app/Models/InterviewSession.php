@@ -10,8 +10,8 @@ class InterviewSession extends Model
     public static function create(array $data): int
     {
         $stmt = self::db()->prepare(
-            'INSERT INTO interview_sessions (user_id, category_id, total_questions, duration_minutes, started_at, expires_at, answered_questions, session_status)
-             VALUES (:user_id, :category_id, :total_questions, :duration_minutes, :started_at, :expires_at, 0, "started")'
+            'INSERT INTO interview_sessions (user_id, category_id, total_questions, question_ids, duration_minutes, started_at, expires_at, answered_questions, session_status)
+             VALUES (:user_id, :category_id, :total_questions, :question_ids, :duration_minutes, :started_at, :expires_at, 0, "started")'
         );
         $stmt->execute($data);
         return (int) self::db()->lastInsertId();

@@ -43,8 +43,11 @@
                 </div>
                 <div class="col-md-5">
                     <label class="form-label">Gemini Model</label>
-                    <input type="text" name="gemini_model" id="gemini_model" class="form-control" value="<?= e($s['gemini_model'] ?? 'gemini-2.5-flash') ?>" placeholder="gemini-2.5-flash">
-                    <div class="form-text">Recommended: <code>gemini-2.5-flash</code> or <code>gemini-2.0-flash</code></div>
+                    <div class="input-group">
+                        <input type="text" name="gemini_model" id="gemini_model" class="form-control" value="<?= e($s['gemini_model'] ?? 'gemini-3.5-flash-lite') ?>" placeholder="gemini-3.5-flash-lite">
+                        <button type="button" class="btn btn-outline-secondary" id="fetchGeminiModelsBtn" onclick="fetchModels('gemini')">Fetch</button>
+                    </div>
+                    <div id="geminiModelsHelp" class="form-text">Recommended: <code>gemini-3.5-flash-lite</code> or <code>gemini-3.5-flash</code></div>
                 </div>
             </div>
         </div>
@@ -130,9 +133,12 @@ function toggleSTT() {
     document.getElementById('groqSettings').style.display = isGroq ? 'block' : 'none';
 }
 
-function fetchModels() {
-  const btn = document.getElementById('fetchModelsBtn');
-  const help = document.getElementById('modelsHelp');
+function fetchModels(provider = 'ollama') {
+  const isGemini = provider === 'gemini';
+  const btn = document.getElementById(isGemini ? 'fetchGeminiModelsBtn' : 'fetchModelsBtn');
+  const help = document.getElementById(isGemini ? 'geminiModelsHelp' : 'modelsHelp');
+  const targetInputId = isGemini ? 'gemini_model' : 'ollama_model';
+  const origLabel = btn.innerText;
   btn.disabled = true;
   btn.innerText = 'Fetching...';
   
@@ -144,22 +150,22 @@ function fetchModels() {
   .then(res => res.json())
   .then(data => {
     btn.disabled = false;
-    btn.innerText = 'Fetch Models';
+    btn.innerText = origLabel;
     if(data && data.length > 0) {
-      help.innerHTML = 'Available: <a href="javascript:void(0)" onclick="selectModel(this)" class="text-decoration-none border-bottom">' + data.join('</a>, <a href="javascript:void(0)" onclick="selectModel(this)" class="text-decoration-none border-bottom">') + '</a>';
+      help.innerHTML = 'Available: <a href="javascript:void(0)" onclick="selectModel(this, \'' + targetInputId + '\')" class="text-decoration-none border-bottom">' + data.join('</a>, <a href="javascript:void(0)" onclick="selectModel(this, \'' + targetInputId + '\')" class="text-decoration-none border-bottom">') + '</a>';
     } else {
-      help.innerText = 'No models found or connection error. Ensure you have saved the correct Base URL and Mode/API Key.';
+      help.innerText = 'No models found or connection error. Save Settings first and check your API Key / URL.';
     }
   })
   .catch(err => {
     btn.disabled = false;
-    btn.innerText = 'Fetch Models';
+    btn.innerText = origLabel;
     help.innerText = 'Error fetching models.';
   });
 }
 
-function selectModel(elem) {
-  document.getElementById('ollama_model').value = elem.innerText;
+function selectModel(elem, targetId = 'ollama_model') {
+  document.getElementById(targetId).value = elem.innerText;
 }
 </script>
     </div></div>

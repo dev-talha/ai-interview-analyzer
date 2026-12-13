@@ -12,7 +12,7 @@ class OllamaService
         $prompt = $this->buildPrompt($question, $answer);
         $mode = (string) config('ollama_mode', 'local');
         $modelName = $mode === 'gemini'
-            ? (string) config('gemini_model', 'gemini-2.5-flash')
+            ? (string) config('gemini_model', 'gemini-3.5-flash-lite')
             : (string) config('ollama_model', env('OLLAMA_MODEL', 'llama3.2:3b'));
 
         $responseText = '';
@@ -92,7 +92,7 @@ class OllamaService
         if ($apiKey === '') {
             return ['', null, 'Gemini API key is not configured.'];
         }
-        $cleanModel = preg_replace('/^models\//', '', trim($model) ?: 'gemini-2.5-flash');
+        $cleanModel = preg_replace('/^models\//', '', trim($model) ?: 'gemini-3.5-flash-lite');
         $url = 'https://generativelanguage.googleapis.com/v1beta/models/' . rawurlencode($cleanModel) . ':generateContent?key=' . urlencode($apiKey);
         $payload = [
             'contents' => [
@@ -195,11 +195,38 @@ class OllamaService
 
     public function getModels(): array
     {
+        $mode = (string) config('ollama_mode', 'local');
+        if ($mode === 'gemini') {
+            $apiKey = trim((string) config('gemini_api_key', ''));
+            if ($apiKey === '') {
+                return [];
+            }
+            $url = 'https://generativelanguage.googleapis.com/v1beta/models?key=' . urlencode($apiKey);
+            $ch = curl_init($url);
+            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 3, CURLOPT_TIMEOUT => 5]);
+            $result = curl_exec($ch);
+            curl_close($ch);
+            if ($result !== false) {
+                $decoded = json_decode($result, true);
+                $names = [];
+                foreach ($decoded['models'] ?? [] as $m) {
+                    if (in_array('generateContent', $m['supportedGenerationMethods'] ?? [], true)) {
+                        $name = str_replace('models/', '', (string)$m['name']);
+                        if (str_starts_with($name, 'gemini-') && !str_contains($name, 'tts') && !str_contains($name, 'image')) {
+                            $names[] = $name;
+                        }
+                    }
+                }
+                return $names;
+            }
+            return [];
+        }
+
         $url = rtrim((string) config('ollama_base_url', env('OLLAMA_BASE_URL', 'http://host.docker.internal:11434')), '/') . '/api/tags';
         $ch = curl_init($url);
         
-        $options = [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10];
-        if (config('ollama_mode', 'local') === 'cloud' && config('ollama_api_key', '')) {
+        $options = [CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 3, CURLOPT_TIMEOUT => 5];
+        if ($mode === 'cloud' && config('ollama_api_key', '')) {
             $options[CURLOPT_HTTPHEADER] = ['Authorization: Bearer ' . config('ollama_api_key', '')];
         }
         curl_setopt_array($ch, $options);
@@ -240,7 +267,8 @@ class OllamaService
 
     private function fallbackScores(string $question, string $answer, string $reason): array
     {
-        if (trim(strip_tags($answer)) === '') {
+        $clean = trim(strip_tags($answer));
+        if ($clean === '') {
             return [
                 'relevance_score' => 0,
                 'clarity_score' => 0,
@@ -250,7 +278,18 @@ class OllamaService
                 'suggestion' => 'Provide a complete response within the exam time limit.',
             ];
         }
-        $wordCount = str_word_count(strip_tags($answer));
+        $wordCount = str_word_count($clean);
+        $hasLetters = preg_match('/[aeiou]{1}/i', $clean) && strlen($clean) >= 8;
+        if ($wordCount < 3 || !$hasLetters || preg_match('/^(.)\1{4,}$/', preg_replace('/\s+/', '', $clean))) {
+            return [
+                'relevance_score' => 0,
+                'clarity_score' => 0,
+                'confidence_score' => 0,
+                'professionalism_score' => 0,
+                'feedback' => 'Answer is too short or appears invalid/gibberish. ' . $reason,
+                'suggestion' => 'Write a clear, meaningful answer relevant to the question.',
+            ];
+        }
         $relevance = str_word_count($answer) >= 12 ? 7 : 5;
         $clarity = $wordCount >= 20 ? 7 : 5;
         $confidence = preg_match('/\b(can|will|have|led|built|solved|improved)\b/i', $answer) ? 7 : 5;

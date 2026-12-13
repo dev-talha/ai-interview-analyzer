@@ -24,7 +24,7 @@ class SettingsController extends Controller
             'ollama_mode' => trim($_POST['ollama_mode'] ?? 'local'),
             'ollama_api_key' => trim($_POST['ollama_api_key'] ?? ''),
             'gemini_api_key' => trim($_POST['gemini_api_key'] ?? ''),
-            'gemini_model' => trim($_POST['gemini_model'] ?? 'gemini-2.5-flash'),
+            'gemini_model' => trim($_POST['gemini_model'] ?? 'gemini-3.5-flash-lite'),
             'ollama_enabled' => isset($_POST['ollama_enabled']) ? 'true' : 'false',
             'ollama_base_url' => trim($_POST['ollama_base_url'] ?? ''),
             'ollama_model' => trim($_POST['ollama_model'] ?? ''),

@@ -16,7 +16,9 @@ class SettingsController extends Controller
     public function update(): void
     {
         requireAdmin();
+        $questionsPerSession = max(1, min(100, (int)($_POST['questions_per_session'] ?? 30)));
         Setting::upsertMany([
+            'questions_per_session' => (string)$questionsPerSession,
             'ollama_mode' => trim($_POST['ollama_mode'] ?? 'local'),
             'ollama_api_key' => trim($_POST['ollama_api_key'] ?? ''),
             'ollama_enabled' => isset($_POST['ollama_enabled']) ? 'true' : 'false',

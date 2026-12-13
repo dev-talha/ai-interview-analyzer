@@ -1,11 +1,17 @@
-<?php $sttApproach = config('stt_approach', 'browser'); ?>
+<?php $sttApproach = config('stt_approach', 'browser'); $totalQs = count($questions); ?>
 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
   <div>
     <h1 class="h3 mb-1">Interview Session #<?= $session['id'] ?></h1>
     <p class="text-secondary mb-0">Answer each question thoughtfully. Submit once all answers are complete.</p>
   </div>
+  <div class="d-flex align-items-center gap-2">
+    <span class="badge text-bg-light border px-3 py-2 fs-6" id="answeredCounter">0 / <?= $totalQs ?> Answered</span>
+  </div>
 </div>
-<form method="post" action="/interview/submit" onsubmit="showLoading()">
+<div class="progress mb-4" style="height: 8px;">
+  <div id="examProgressBar" class="progress-bar bg-primary" role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+</div>
+<form method="post" action="/interview/submit" id="examForm" onsubmit="showLoading()">
   <input type="hidden" name="_token" value="<?= csrf_token() ?>">
   <input type="hidden" name="session_id" value="<?= $session['id'] ?>">
   <div class="row g-4">
@@ -163,4 +169,57 @@ function stopRecording() {
     activeRecorder = null;
     activeBtn = null;
 }
+
+(function initExamProgressAndDraft() {
+    const sessionId = <?= (int)$session['id'] ?>;
+    const totalQs = <?= (int)$totalQs ?>;
+    const draftKey = 'interview_draft_' + sessionId;
+    const textareas = Array.from(document.querySelectorAll('textarea[id^="answer_"]'));
+    const counterEl = document.getElementById('answeredCounter');
+    const barEl = document.getElementById('examProgressBar');
+    const formEl = document.getElementById('examForm');
+
+    const updateProgress = () => {
+        const answered = textareas.filter(t => t.value.trim().length > 0).length;
+        const pct = totalQs > 0 ? Math.round((answered / totalQs) * 100) : 0;
+        if (counterEl) counterEl.textContent = answered + ' / ' + totalQs + ' Answered';
+        if (barEl) {
+            barEl.style.width = pct + '%';
+            barEl.setAttribute('aria-valuenow', String(pct));
+        }
+    };
+
+    const saveDraft = () => {
+        try {
+            const data = {};
+            textareas.forEach(t => { data[t.id] = t.value; });
+            localStorage.setItem(draftKey, JSON.stringify(data));
+        } catch (_) {}
+    };
+
+    try {
+        const raw = localStorage.getItem(draftKey);
+        if (raw) {
+            const saved = JSON.parse(raw);
+            textareas.forEach(t => {
+                if (saved[t.id] && !t.value) t.value = saved[t.id];
+            });
+        }
+    } catch (_) {}
+
+    textareas.forEach(t => {
+        t.addEventListener('input', () => {
+            updateProgress();
+            saveDraft();
+        });
+    });
+
+    if (formEl) {
+        formEl.addEventListener('submit', () => {
+            try { localStorage.removeItem(draftKey); } catch (_) {}
+        });
+    }
+
+    updateProgress();
+})();
 </script>

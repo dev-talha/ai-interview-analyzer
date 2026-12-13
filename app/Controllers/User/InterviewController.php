@@ -19,7 +19,8 @@ class InterviewController extends Controller
     {
         requireAuth();
         $categoryId = (int) ($_POST['category_id'] ?? 0);
-        $questions = Question::byCategory($categoryId, 5);
+        $questionLimit = max(1, min(100, (int) config('questions_per_session', 30)));
+        $questions = Question::byCategory($categoryId, $questionLimit);
         if (!$questions) {
             flash('error', 'No active questions found in this category.');
             redirect('/interview/start');

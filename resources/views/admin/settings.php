@@ -46,6 +46,15 @@
             <div class="form-text">Instructions for the AI. It MUST include requirements to return valid JSON with specific keys if using the built-in parser.</div>
         </div>
 
+        <div class="col-12 mt-4">
+            <h4 class="h5 mb-3 border-bottom pb-2">Exam Configuration</h4>
+        </div>
+        <div class="col-md-6">
+            <label class="form-label">Questions Per Exam Session</label>
+            <input type="number" name="questions_per_session" min="1" max="100" class="form-control" value="<?= e($s['questions_per_session'] ?? '30') ?>">
+            <div class="form-text">Default: 30 questions per department/category (or all active questions if fewer exist).</div>
+        </div>
+
         <div class="col-12 mt-5">
             <h4 class="h5 mb-3 border-bottom pb-2">Speech-To-Text (STT) Settings</h4>
         </div>

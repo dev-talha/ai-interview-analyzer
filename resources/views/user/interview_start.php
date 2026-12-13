@@ -13,6 +13,7 @@
               <option value="<?= $category['id'] ?>" <?= (isset($_GET['category_id']) && $_GET['category_id'] == $category['id']) ? 'selected' : '' ?>><?= e($category['category_name']) ?></option>
               <?php endforeach; ?>
             </select>
+            <div class="form-text">Up to <?= (int)config('questions_per_session', 30) ?> questions will be loaded for this session.</div>
           </div>
           <button class="btn btn-primary">Load Questions</button>
         </form>

@@ -86,6 +86,195 @@ class OllamaService
         return $this->normalize($parsed);
     }
 
+    /**
+     * Evaluate multiple answered questions in a single AI request (reduces 429 rate limits and latency).
+     * @param array<int, array{id:int, question_text:string, answer:string}> $items
+     * @return array<int, array> keyed by question_id
+     */
+    public function analyzeBatch(int $sessionId, array $items): array
+    {
+        if (!$items) {
+            return [];
+        }
+
+        $mode = (string) config('ollama_mode', 'local');
+        $modelName = $mode === 'gemini'
+            ? (string) config('gemini_model', 'gemini-3.5-flash-lite')
+            : (string) config('ollama_model', env('OLLAMA_MODEL', 'llama3.2:3b'));
+
+        $results = [];
+        $enabled = filter_var(config('ollama_enabled', env('OLLAMA_ENABLED', 'true')), FILTER_VALIDATE_BOOL);
+        if (!$enabled || $this->providerUnreachable) {
+            foreach ($items as $it) {
+                $results[(int)$it['id']] = $this->normalize(
+                    $this->fallbackScores($it['question_text'], $it['answer'], $this->providerUnreachable ? 'AI provider unreachable.' : 'AI analysis disabled.')
+                );
+            }
+            return $results;
+        }
+
+        $chunks = array_chunk($items, 15);
+        foreach ($chunks as $chunkIdx => $chunk) {
+            if ($chunkIdx > 0 && $mode === 'gemini') {
+                usleep(400000);
+            }
+            $prompt = $this->buildBatchPrompt($chunk);
+            $responseText = '';
+            $parsedMap = null;
+            $error = '';
+
+            if ($mode === 'gemini') {
+                [$responseText, $decoded, $error, $status] = $this->callGeminiRaw($prompt, $modelName);
+                if ($status === 429) {
+                    sleep(2);
+                    [$responseText, $decoded, $error, $status] = $this->callGeminiRaw($prompt, $modelName);
+                }
+                if (is_array($decoded)) {
+                    $parsedMap = $this->extractBatchMap($decoded);
+                }
+            } else {
+                $payload = [
+                    'model' => $modelName,
+                    'format' => 'json',
+                    'stream' => false,
+                    'options' => [
+                        'temperature' => (float) config('ollama_temperature', env('OLLAMA_TEMPERATURE', '0.2')),
+                    ],
+                    'prompt' => $prompt,
+                ];
+                $headers = ['Content-Type: application/json'];
+                if ($mode === 'cloud' && config('ollama_api_key', '')) {
+                    $headers[] = 'Authorization: Bearer ' . config('ollama_api_key', '');
+                }
+                $url = rtrim((string) config('ollama_base_url', env('OLLAMA_BASE_URL', 'http://host.docker.internal:11434')), '/') . '/api/generate';
+                $ch = curl_init($url);
+                curl_setopt_array($ch, [
+                    CURLOPT_POST => true,
+                    CURLOPT_RETURNTRANSFER => true,
+                    CURLOPT_HTTPHEADER => $headers,
+                    CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_UNICODE),
+                    CURLOPT_CONNECTTIMEOUT => 4,
+                    CURLOPT_TIMEOUT => max(60, (int) config('ollama_timeout', env('OLLAMA_TIMEOUT', '60'))),
+                ]);
+                $result = curl_exec($ch);
+                $errno = curl_errno($ch);
+                $error = curl_error($ch);
+                curl_close($ch);
+
+                if ($result !== false) {
+                    $outer = json_decode($result, true);
+                    $responseText = $outer['response'] ?? $result;
+                    $decoded = $this->decodeJsonText((string)$responseText);
+                    if (is_array($decoded)) {
+                        $parsedMap = $this->extractBatchMap($decoded);
+                    }
+                } elseif (in_array($errno, [CURLE_COULDNT_CONNECT, CURLE_COULDNT_RESOLVE_HOST, CURLE_OPERATION_TIMEDOUT], true)) {
+                    $this->providerUnreachable = true;
+                }
+            }
+
+            AILog::create([
+                'session_id' => $sessionId,
+                'question_id' => (int)$chunk[0]['id'],
+                'prompt_text' => $prompt,
+                'ai_response' => $responseText ?: ($error ?: 'Batch fallback applied'),
+                'model_name' => $modelName,
+            ]);
+
+            foreach ($chunk as $it) {
+                $qid = (int)$it['id'];
+                if ($parsedMap !== null && isset($parsedMap[$qid])) {
+                    $results[$qid] = $this->normalize($parsedMap[$qid]);
+                } else {
+                    $results[$qid] = $this->normalize(
+                        $this->fallbackScores($it['question_text'], $it['answer'], $error ?: 'Fallback scoring applied.')
+                    );
+                }
+            }
+        }
+
+        return $results;
+    }
+
+    private function callGeminiRaw(string $prompt, string $model): array
+    {
+        $apiKey = trim((string) config('gemini_api_key', ''));
+        if ($apiKey === '') {
+            return ['', null, 'Gemini API key is not configured.', 0];
+        }
+        $cleanModel = preg_replace('/^models\//', '', trim($model) ?: 'gemini-3.5-flash-lite');
+        $url = 'https://generativelanguage.googleapis.com/v1beta/models/' . rawurlencode($cleanModel) . ':generateContent?key=' . urlencode($apiKey);
+        $payload = [
+            'contents' => [
+                ['parts' => [['text' => $prompt]]],
+            ],
+            'generationConfig' => [
+                'temperature' => (float) config('ollama_temperature', env('OLLAMA_TEMPERATURE', '0.2')),
+                'responseMimeType' => 'application/json',
+            ],
+        ];
+
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+            CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_UNICODE),
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_TIMEOUT => max(60, (int) config('ollama_timeout', env('OLLAMA_TIMEOUT', '60'))),
+        ]);
+        $result = curl_exec($ch);
+        $error = curl_error($ch);
+        $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($result === false || $status < 200 || $status >= 300) {
+            return [$result ?: '', null, $error ?: ('Gemini HTTP ' . $status), $status];
+        }
+
+        $decoded = json_decode($result, true);
+        $text = (string) ($decoded['candidates'][0]['content']['parts'][0]['text'] ?? '');
+        $parsed = $this->decodeJsonText($text);
+        return [$text ?: $result, $parsed, $parsed === null ? 'Could not parse Gemini JSON response.' : '', $status];
+    }
+
+    private function buildBatchPrompt(array $chunk): string
+    {
+        $defaultPrompt = "You are a strict and professional interview evaluator. Evaluate each candidate answer below. If an answer is gibberish, keyboard smash (e.g. 'asdf'), or unrelated, give 0 for all scores.";
+        $systemPrompt = trim((string) config('ollama_system_prompt', $defaultPrompt)) ?: $defaultPrompt;
+
+        $lines = [
+            $systemPrompt,
+            '',
+            'Return ONLY valid JSON matching this exact structure:',
+            '{"results":[{"question_id":1,"relevance_score":0,"clarity_score":0,"confidence_score":0,"professionalism_score":0,"feedback":"short feedback","suggestion":"short suggestion"}]}',
+            'Include one entry in "results" for EVERY question_id below. Scores must be numbers from 0 to 10.',
+            '',
+        ];
+        foreach ($chunk as $it) {
+            $lines[] = '---';
+            $lines[] = 'question_id: ' . (int)$it['id'];
+            $lines[] = 'Question: ' . $it['question_text'];
+            $lines[] = 'Candidate Answer: ' . $it['answer'];
+        }
+        return implode("\n", $lines);
+    }
+
+    private function extractBatchMap(array $decoded): ?array
+    {
+        $list = $decoded['results'] ?? (isset($decoded[0]) ? $decoded : null);
+        if (!is_array($list)) {
+            return null;
+        }
+        $map = [];
+        foreach ($list as $entry) {
+            if (is_array($entry) && isset($entry['question_id'])) {
+                $map[(int)$entry['question_id']] = $entry;
+            }
+        }
+        return $map ?: null;
+    }
+
     private function analyzeWithGemini(string $prompt, string $model): array
     {
         $apiKey = trim((string) config('gemini_api_key', ''));

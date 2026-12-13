@@ -53,6 +53,59 @@ $hasTimer = isset($remainingSeconds) && $remainingSeconds !== null;
   </div>
 </form>
 
+<!-- AI Analysis Loading Overlay -->
+<style>
+#aiAnalysisOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  background: rgba(15, 23, 42, 0.78);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+#aiAnalysisOverlay.show {
+  opacity: 1;
+}
+#aiAnalysisOverlay.d-none {
+  display: none !important;
+}
+@keyframes aiPulseRing {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.45); }
+  50% { transform: scale(1.06); box-shadow: 0 0 0 16px rgba(99, 102, 241, 0); }
+}
+.ai-pulse-icon {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #4f46e5, #7c3aed);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 2rem;
+  animation: aiPulseRing 1.6s ease-in-out infinite;
+}
+</style>
+<div id="aiAnalysisOverlay" class="d-none" role="dialog" aria-modal="true" aria-labelledby="aiOverlayTitle">
+  <div class="card border-0 shadow-lg rounded-4 text-center p-4 p-md-5" style="max-width: 440px; width: 100%;">
+    <div class="mb-3">
+      <span class="ai-pulse-icon">🤖</span>
+    </div>
+    <h2 id="aiOverlayTitle" class="h4 fw-bold mb-2">AI is Evaluating Your Answers</h2>
+    <p id="aiOverlayStepText" class="text-secondary small mb-3">Collecting and organizing your responses...</p>
+    <div class="progress mb-3" style="height: 10px;">
+      <div id="aiOverlayProgress" class="progress-bar progress-bar-striped progress-bar-animated bg-primary" style="width: 15%;"></div>
+    </div>
+    <div class="small text-muted">Please wait — do not close or refresh this window.</div>
+  </div>
+</div>
+
 <script>
 const sttApproach = "<?= $sttApproach ?>";
 let activeRecorder = null;
@@ -70,6 +123,27 @@ function showLoading() {
   setTimeout(() => {
     document.getElementById('submitBtn').disabled = true;
   }, 10);
+
+  const overlay = document.getElementById('aiAnalysisOverlay');
+  const stepText = document.getElementById('aiOverlayStepText');
+  const bar = document.getElementById('aiOverlayProgress');
+  if (overlay) {
+    overlay.classList.remove('d-none');
+    requestAnimationFrame(() => overlay.classList.add('show'));
+    const steps = [
+      { pct: 25, text: 'Collecting and organizing your responses...' },
+      { pct: 48, text: 'Evaluating relevance & technical clarity...' },
+      { pct: 70, text: 'Checking confidence & professionalism...' },
+      { pct: 88, text: 'Generating personalized feedback & suggestions...' },
+      { pct: 95, text: 'Finalizing your scorecard report...' }
+    ];
+    let idx = 0;
+    setInterval(() => {
+      idx = Math.min(idx + 1, steps.length - 1);
+      if (stepText) stepText.textContent = steps[idx].text;
+      if (bar) bar.style.width = steps[idx].pct + '%';
+    }, 1700);
+  }
 }
 
 function setVoiceStatus(qId, text, badgeClass = 'text-bg-light text-secondary') {

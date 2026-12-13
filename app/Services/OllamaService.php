@@ -7,70 +7,153 @@ class OllamaService
 {
     public function analyzeAnswer(int $sessionId, int $questionId, string $question, string $answer): array
     {
-        $payload = [
-            'model' => config('ollama_model', env('OLLAMA_MODEL', 'llama3.2:3b')),
-            'format' => 'json',
-            'stream' => false,
-            'options' => [
-                'temperature' => (float) config('ollama_temperature', env('OLLAMA_TEMPERATURE', '0.2')),
-            ],
-            'prompt' => $this->buildPrompt($question, $answer),
-        ];
+        $prompt = $this->buildPrompt($question, $answer);
+        $mode = (string) config('ollama_mode', 'local');
+        $modelName = $mode === 'gemini'
+            ? (string) config('gemini_model', 'gemini-2.5-flash')
+            : (string) config('ollama_model', env('OLLAMA_MODEL', 'llama3.2:3b'));
 
         $responseText = '';
         $parsed = null;
 
-        if (filter_var(config('ollama_enabled', env('OLLAMA_ENABLED', 'true')), FILTER_VALIDATE_BOOL)) {
-            $headers = ['Content-Type: application/json'];
-            if (config('ollama_mode', 'local') === 'cloud' && config('ollama_api_key', '')) {
-                $headers[] = 'Authorization: Bearer ' . config('ollama_api_key', '');
-            }
-            
-            $url = rtrim((string) config('ollama_base_url', env('OLLAMA_BASE_URL', 'http://host.docker.internal:11434')), '/') . '/api/generate';
-            $ch = curl_init($url);
-            curl_setopt_array($ch, [
-                CURLOPT_POST => true,
-                CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_HTTPHEADER => $headers,
-                CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_UNICODE),
-                CURLOPT_TIMEOUT => (int) config('ollama_timeout', env('OLLAMA_TIMEOUT', '60')),
-            ]);
-            $result = curl_exec($ch);
-            $error = curl_error($ch);
-            curl_close($ch);
+        if (trim($answer) === '') {
+            $parsed = $this->fallbackScores($question, $answer, 'No answer was provided.');
+            $responseText = json_encode($parsed, JSON_PRETTY_PRINT);
+        } elseif (filter_var(config('ollama_enabled', env('OLLAMA_ENABLED', 'true')), FILTER_VALIDATE_BOOL)) {
+            $error = '';
+            if ($mode === 'gemini') {
+                [$responseText, $parsed, $error] = $this->analyzeWithGemini($prompt, $modelName);
+            } else {
+                $payload = [
+                    'model' => $modelName,
+                    'format' => 'json',
+                    'stream' => false,
+                    'options' => [
+                        'temperature' => (float) config('ollama_temperature', env('OLLAMA_TEMPERATURE', '0.2')),
+                    ],
+                    'prompt' => $prompt,
+                ];
+                $headers = ['Content-Type: application/json'];
+                if ($mode === 'cloud' && config('ollama_api_key', '')) {
+                    $headers[] = 'Authorization: Bearer ' . config('ollama_api_key', '');
+                }
 
-            if ($result !== false) {
-                $decoded = json_decode($result, true);
-                $responseText = $decoded['response'] ?? $result;
-                $parsed = json_decode($responseText, true);
+                $url = rtrim((string) config('ollama_base_url', env('OLLAMA_BASE_URL', 'http://host.docker.internal:11434')), '/') . '/api/generate';
+                $ch = curl_init($url);
+                curl_setopt_array($ch, [
+                    CURLOPT_POST => true,
+                    CURLOPT_RETURNTRANSFER => true,
+                    CURLOPT_HTTPHEADER => $headers,
+                    CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_UNICODE),
+                    CURLOPT_TIMEOUT => (int) config('ollama_timeout', env('OLLAMA_TIMEOUT', '60')),
+                ]);
+                $result = curl_exec($ch);
+                $error = curl_error($ch);
+                curl_close($ch);
+
+                if ($result !== false) {
+                    $decoded = json_decode($result, true);
+                    $responseText = $decoded['response'] ?? $result;
+                    $parsed = $this->decodeJsonText((string)$responseText);
+                }
             }
 
             if ($parsed === null) {
                 $parsed = $this->fallbackScores($question, $answer, $error ?: 'Fallback scoring applied because AI response could not be parsed.');
             }
         } else {
-            $parsed = $this->fallbackScores($question, $answer, 'Ollama disabled from admin settings.');
+            $parsed = $this->fallbackScores($question, $answer, 'AI analysis disabled from admin settings.');
             $responseText = json_encode($parsed, JSON_PRETTY_PRINT);
         }
 
         AILog::create([
             'session_id' => $sessionId,
             'question_id' => $questionId,
-            'prompt_text' => $payload['prompt'],
+            'prompt_text' => $prompt,
             'ai_response' => $responseText ?: json_encode($parsed, JSON_PRETTY_PRINT),
-            'model_name' => $payload['model'],
+            'model_name' => $modelName,
         ]);
 
         return $this->normalize($parsed);
     }
 
+    private function analyzeWithGemini(string $prompt, string $model): array
+    {
+        $apiKey = trim((string) config('gemini_api_key', ''));
+        if ($apiKey === '') {
+            return ['', null, 'Gemini API key is not configured.'];
+        }
+        $cleanModel = preg_replace('/^models\//', '', trim($model) ?: 'gemini-2.5-flash');
+        $url = 'https://generativelanguage.googleapis.com/v1beta/models/' . rawurlencode($cleanModel) . ':generateContent?key=' . urlencode($apiKey);
+        $payload = [
+            'contents' => [
+                ['parts' => [['text' => $prompt]]],
+            ],
+            'generationConfig' => [
+                'temperature' => (float) config('ollama_temperature', env('OLLAMA_TEMPERATURE', '0.2')),
+                'responseMimeType' => 'application/json',
+            ],
+        ];
+
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+            CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_UNICODE),
+            CURLOPT_TIMEOUT => (int) config('ollama_timeout', env('OLLAMA_TIMEOUT', '60')),
+        ]);
+        $result = curl_exec($ch);
+        $error = curl_error($ch);
+        $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($result === false || $status < 200 || $status >= 300) {
+            return [$result ?: '', null, $error ?: ('Gemini HTTP ' . $status)];
+        }
+
+        $decoded = json_decode($result, true);
+        $text = (string) ($decoded['candidates'][0]['content']['parts'][0]['text'] ?? '');
+        $parsed = $this->decodeJsonText($text);
+        return [$text ?: $result, $parsed, $parsed === null ? 'Could not parse Gemini JSON response.' : ''];
+    }
+
+    private function decodeJsonText(string $text): ?array
+    {
+        $trimmed = trim($text);
+        $trimmed = preg_replace('/^```(?:json)?\s*|\s*```$/i', '', $trimmed);
+        $decoded = json_decode($trimmed, true);
+        return is_array($decoded) ? $decoded : null;
+    }
+
     public function testConnection(): array
     {
+        $mode = (string) config('ollama_mode', 'local');
+        if ($mode === 'gemini') {
+            $apiKey = trim((string) config('gemini_api_key', ''));
+            if ($apiKey === '') {
+                return ['ok' => false, 'status' => 0, 'body' => '', 'error' => 'Gemini API Key is empty.'];
+            }
+            $url = 'https://generativelanguage.googleapis.com/v1beta/models?key=' . urlencode($apiKey);
+            $ch = curl_init($url);
+            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10]);
+            $result = curl_exec($ch);
+            $error = curl_error($ch);
+            $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+            return [
+                'ok' => $result !== false && $status >= 200 && $status < 300,
+                'status' => $status,
+                'body' => $result,
+                'error' => $error ?: ($status >= 400 ? 'Invalid Gemini API Key or quota issue' : ''),
+            ];
+        }
+
         $url = rtrim((string) config('ollama_base_url', env('OLLAMA_BASE_URL', 'http://host.docker.internal:11434')), '/') . '/api/tags';
         $ch = curl_init($url);
         
         $options = [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10];
-        if (config('ollama_mode', 'local') === 'cloud' && config('ollama_api_key', '')) {
+        if ($mode === 'cloud' && config('ollama_api_key', '')) {
             $options[CURLOPT_HTTPHEADER] = ['Authorization: Bearer ' . config('ollama_api_key', '')];
         }
         curl_setopt_array($ch, $options);
@@ -135,6 +218,16 @@ class OllamaService
 
     private function fallbackScores(string $question, string $answer, string $reason): array
     {
+        if (trim(strip_tags($answer)) === '') {
+            return [
+                'relevance_score' => 0,
+                'clarity_score' => 0,
+                'confidence_score' => 0,
+                'professionalism_score' => 0,
+                'feedback' => 'No answer submitted. ' . $reason,
+                'suggestion' => 'Provide a complete response within the exam time limit.',
+            ];
+        }
         $wordCount = str_word_count(strip_tags($answer));
         $relevance = str_word_count($answer) >= 12 ? 7 : 5;
         $clarity = $wordCount >= 20 ? 7 : 5;

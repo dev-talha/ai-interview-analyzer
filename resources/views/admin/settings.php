@@ -11,7 +11,7 @@
           <label class="form-check-label">Enable Ollama analysis</label>
         </div>
         <div class="col-12">
-            <label class="form-label d-block">Connection Mode</label>
+            <label class="form-label d-block">AI Provider / Connection Mode</label>
             <div class="form-check form-check-inline">
               <input class="form-check-input" type="radio" name="ollama_mode" id="modeLocal" value="local" <?= ($s['ollama_mode'] ?? 'local') === 'local' ? 'checked' : '' ?> onchange="toggleMode()">
               <label class="form-check-label" for="modeLocal">Local Ollama</label>
@@ -20,17 +20,35 @@
               <input class="form-check-input" type="radio" name="ollama_mode" id="modeCloud" value="cloud" <?= ($s['ollama_mode'] ?? 'local') === 'cloud' ? 'checked' : '' ?> onchange="toggleMode()">
               <label class="form-check-label" for="modeCloud">Ollama Cloud API</label>
             </div>
+            <div class="form-check form-check-inline">
+              <input class="form-check-input" type="radio" name="ollama_mode" id="modeGemini" value="gemini" <?= ($s['ollama_mode'] ?? 'local') === 'gemini' ? 'checked' : '' ?> onchange="toggleMode()">
+              <label class="form-check-label" for="modeGemini">Google Gemini (Free API)</label>
+            </div>
         </div>
-        <div class="col-12">
+        <div class="col-12" id="ollamaUrlContainer" style="<?= ($s['ollama_mode'] ?? 'local') === 'gemini' ? 'display:none;' : '' ?>">
             <label class="form-label">Base URL</label>
             <input name="ollama_base_url" id="base_url" class="form-control" value="<?= e($s['ollama_base_url'] ?? env('OLLAMA_BASE_URL', 'http://host.docker.internal:11434')) ?>">
             <div class="form-text">For cloud API, you might use <code>https://api.ollama.com</code> or your provider's URL.</div>
         </div>
         <div class="col-12" id="apiKeyContainer" style="<?= ($s['ollama_mode'] ?? 'local') === 'cloud' ? '' : 'display:none;' ?>">
-            <label class="form-label">API Key</label>
+            <label class="form-label">Ollama Cloud API Key</label>
             <input type="password" name="ollama_api_key" class="form-control" value="<?= e($s['ollama_api_key'] ?? '') ?>" placeholder="Bearer Token / API Key">
         </div>
-        <div class="col-md-6">
+        <div class="col-12" id="geminiSettingsContainer" style="<?= ($s['ollama_mode'] ?? 'local') === 'gemini' ? '' : 'display:none;' ?>">
+            <div class="row g-3">
+                <div class="col-md-7">
+                    <label class="form-label">Google Gemini API Key (Free)</label>
+                    <input type="password" name="gemini_api_key" class="form-control" value="<?= e($s['gemini_api_key'] ?? '') ?>" placeholder="AIza...">
+                    <div class="form-text">Create a free key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> (no billing required).</div>
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label">Gemini Model</label>
+                    <input type="text" name="gemini_model" id="gemini_model" class="form-control" value="<?= e($s['gemini_model'] ?? 'gemini-2.5-flash') ?>" placeholder="gemini-2.5-flash">
+                    <div class="form-text">Recommended: <code>gemini-2.5-flash</code> or <code>gemini-2.0-flash</code></div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6" id="ollamaModelContainer" style="<?= ($s['ollama_mode'] ?? 'local') === 'gemini' ? 'display:none;' : '' ?>">
             <label class="form-label">Model</label>
             <div class="input-group">
                 <input type="text" name="ollama_model" id="ollama_model" class="form-control" value="<?= e($s['ollama_model'] ?? env('OLLAMA_MODEL')) ?>">
@@ -100,7 +118,11 @@
 <script>
 function toggleMode() {
     const isCloud = document.getElementById('modeCloud').checked;
+    const isGemini = document.getElementById('modeGemini').checked;
     document.getElementById('apiKeyContainer').style.display = isCloud ? 'block' : 'none';
+    document.getElementById('geminiSettingsContainer').style.display = isGemini ? 'block' : 'none';
+    document.getElementById('ollamaUrlContainer').style.display = isGemini ? 'none' : 'block';
+    document.getElementById('ollamaModelContainer').style.display = isGemini ? 'none' : 'block';
 }
 
 function toggleSTT() {

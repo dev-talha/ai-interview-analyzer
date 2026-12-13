@@ -420,9 +420,9 @@ function stopRecording() {
         if (!warningEl || !counts) return;
         const total = (counts.tab_switch_count || 0) + (counts.window_blur_count || 0) + (counts.paste_count || 0);
         if (total <= 0) return;
-        warningEl.innerHTML = '⚠ <strong>Exam Monitoring Active:</strong> Tab switch / window leave / paste activity is logged for review. ' +
+        warningEl.innerHTML = '⚠ <strong>Exam Monitoring Active:</strong> Tab switch / app switch / paste activity is logged for review. ' +
             '(Tab switches: <strong>' + (counts.tab_switch_count || 0) + '</strong>, ' +
-            'Window leaves: <strong>' + (counts.window_blur_count || 0) + '</strong>, ' +
+            'App switches: <strong>' + (counts.window_blur_count || 0) + '</strong>, ' +
             'Pastes: <strong>' + (counts.paste_count || 0) + '</strong>)';
         warningEl.classList.remove('d-none');
     };

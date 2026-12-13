@@ -33,8 +33,8 @@
               <?php if ($flagSum === 0): ?>
                 <span class="badge text-bg-success">Clean</span>
               <?php else: ?>
-                <span class="badge text-bg-danger" title="Tab switches: <?= $tabSw ?>, Window leaves: <?= $blurCnt ?>, Pastes: <?= $pasteCnt ?>">
-                  ⚠ Tab: <?= $tabSw ?> | Blur: <?= $blurCnt ?> | Paste: <?= $pasteCnt ?>
+                <span class="badge text-bg-danger" title="Tab switches: <?= $tabSw ?>, App switches: <?= $blurCnt ?>, Pastes: <?= $pasteCnt ?>">
+                  ⚠ Tab: <?= $tabSw ?> | App Switch: <?= $blurCnt ?> | Paste: <?= $pasteCnt ?>
                 </span>
               <?php endif; ?>
             </td>

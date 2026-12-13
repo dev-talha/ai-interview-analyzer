@@ -39,14 +39,21 @@
           <div class="fw-semibold small mb-2">Exam Integrity &amp; Proctoring</div>
           <div class="d-flex flex-wrap gap-1 mb-2">
             <span class="badge <?= $tabSw > 0 ? 'text-bg-danger' : 'text-bg-light border' ?>">Tab Switches: <?= $tabSw ?></span>
-            <span class="badge <?= $blurCnt > 0 ? 'text-bg-warning text-dark' : 'text-bg-light border' ?>">Window Leaves: <?= $blurCnt ?></span>
+            <span class="badge <?= $blurCnt > 0 ? 'text-bg-warning text-dark' : 'text-bg-light border' ?>">App Switches: <?= $blurCnt ?></span>
             <span class="badge <?= $pasteCnt > 0 ? 'text-bg-danger' : 'text-bg-light border' ?>">Pastes: <?= $pasteCnt ?></span>
           </div>
           <?php if ($pLogs): ?>
             <div class="small text-secondary" style="max-height: 180px; overflow-y: auto;">
-              <?php foreach ($pLogs as $log): ?>
+              <?php foreach ($pLogs as $log):
+                $evLabel = match ($log['type'] ?? '') {
+                  'tab_switch'  => 'Tab Switch',
+                  'window_blur' => 'App Switch',
+                  'paste'       => 'Copy-Paste',
+                  default       => (string)($log['type'] ?? ''),
+                };
+              ?>
                 <div class="border-bottom py-1">
-                  <strong><?= e($log['type'] ?? '') ?></strong>
+                  <strong><?= e($evLabel) ?></strong>
                   <?php if (!empty($log['detail'])): ?> — <?= e($log['detail']) ?><?php endif; ?>
                   <span class="text-muted ms-1">(<?= e($log['at'] ?? '') ?>)</span>
                 </div>

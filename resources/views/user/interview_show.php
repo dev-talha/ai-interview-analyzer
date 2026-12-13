@@ -21,10 +21,13 @@
         <div class="card-body p-4">
           <label class="form-label fw-semibold">Question <?= $index + 1 ?>: <?= e($question['question_text']) ?></label>
           <div class="position-relative">
-             <textarea id="answer_<?= $question['id'] ?>" name="answers[<?= $question['id'] ?>]" class="form-control" rows="5" required placeholder="Write your answer here or click record..."></textarea>
-             <button type="button" class="btn btn-sm btn-outline-danger position-absolute bottom-0 end-0 m-2" onclick="toggleRecording(this, <?= $question['id'] ?>)">
-               🎤 Record
-             </button>
+             <textarea id="answer_<?= $question['id'] ?>" name="answers[<?= $question['id'] ?>]" class="form-control pb-5" rows="5" required placeholder="Write your answer here or click Voice Answer..."></textarea>
+             <div class="position-absolute bottom-0 start-0 end-0 px-2 pb-2 d-flex justify-content-between align-items-center pointer-events-none">
+               <span id="voiceStatus_<?= $question['id'] ?>" class="badge text-bg-light border text-secondary small d-none" style="max-width: 65%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"></span>
+               <button type="button" class="btn btn-sm btn-outline-danger ms-auto" style="pointer-events: auto;" onclick="toggleRecording(this, <?= $question['id'] ?>)">
+                 🎤 Voice Answer
+               </button>
+             </div>
           </div>
         </div>
       </div>
@@ -42,7 +45,11 @@
 <script>
 const sttApproach = "<?= $sttApproach ?>";
 let activeRecorder = null;
+let activeStream = null;
 let activeBtn = null;
+let activeQId = null;
+let activeVoiceTimer = null;
+let voiceSeconds = 0;
 let isRecording = false;
 let audioChunks = [];
 
@@ -52,6 +59,47 @@ function showLoading() {
   setTimeout(() => {
     document.getElementById('submitBtn').disabled = true;
   }, 10);
+}
+
+function setVoiceStatus(qId, text, badgeClass = 'text-bg-light text-secondary') {
+  const el = document.getElementById('voiceStatus_' + qId);
+  if (!el) return;
+  if (!text) {
+    el.classList.add('d-none');
+    el.textContent = '';
+    return;
+  }
+  el.className = 'badge border small ' + badgeClass;
+  el.textContent = text;
+  el.classList.remove('d-none');
+}
+
+function startVoiceTicker(qId, label) {
+  clearInterval(activeVoiceTimer);
+  voiceSeconds = 0;
+  setVoiceStatus(qId, label + ' 00:00', 'text-bg-danger text-white border-danger');
+  activeVoiceTimer = setInterval(() => {
+    voiceSeconds++;
+    const mm = String(Math.floor(voiceSeconds / 60)).padStart(2, '0');
+    const ss = String(voiceSeconds % 60).padStart(2, '0');
+    setVoiceStatus(qId, label + ' ' + mm + ':' + ss, 'text-bg-danger text-white border-danger');
+  }, 1000);
+}
+
+function appendVoiceText(textarea, text) {
+  const clean = (text || '').trim();
+  if (!clean) return;
+  const current = textarea.value;
+  textarea.value = current + (current && !current.endsWith(' ') && !current.endsWith('\n') ? ' ' : '') + clean;
+  textarea.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function resetVoiceBtn(btn) {
+  if (!btn) return;
+  btn.innerHTML = '🎤 Voice Answer';
+  btn.classList.remove('btn-danger');
+  btn.classList.add('btn-outline-danger');
+  btn.disabled = false;
 }
 
 function toggleRecording(btn, qId) {
@@ -67,41 +115,72 @@ function toggleRecording(btn, qId) {
     }
 
     activeBtn = btn;
+    activeQId = qId;
     if (sttApproach === 'browser') {
-        startBrowserSTT(btn, textarea);
+        startBrowserSTT(btn, textarea, qId);
     } else {
-        startGroqSTT(btn, textarea);
+        startGroqSTT(btn, textarea, qId);
     }
 }
 
 // Approach A: Browser Native STT
-function startBrowserSTT(btn, textarea) {
+function startBrowserSTT(btn, textarea, qId) {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
-        alert("Your browser does not support Speech Recognition. Please try Google Chrome.");
+        alert("Your browser does not support built-in Voice Recognition. Please use Google Chrome / Edge, or ask Admin to enable Groq Whisper STT.");
+        activeBtn = null;
+        activeQId = null;
         return;
     }
     const recognition = new SpeechRecognition();
     recognition.continuous = true;
     recognition.interimResults = true;
-    
+    recognition.lang = 'en-US';
+
     recognition.onstart = function() {
         isRecording = true;
         btn.innerHTML = '⏹ Stop';
-        btn.classList.replace('btn-outline-danger', 'btn-danger');
+        btn.classList.remove('btn-outline-danger');
+        btn.classList.add('btn-danger');
+        startVoiceTicker(qId, '🔴 Listening');
     };
-    
+
     recognition.onresult = function(event) {
         let finalTranscripts = '';
+        let interimTranscripts = '';
         for (let i = event.resultIndex; i < event.results.length; i++) {
-            if (event.results[i].isFinal) finalTranscripts += event.results[i][0].transcript + ' ';
+            if (event.results[i].isFinal) {
+                finalTranscripts += event.results[i][0].transcript + ' ';
+            } else {
+                interimTranscripts += event.results[i][0].transcript;
+            }
         }
-        if(finalTranscripts) Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(textarea, textarea.value + (textarea.value ? ' ' : '') + finalTranscripts);
+        if (finalTranscripts) {
+            appendVoiceText(textarea, finalTranscripts);
+        }
+        if (interimTranscripts) {
+            setVoiceStatus(qId, '🔴 ' + interimTranscripts.trim(), 'text-bg-danger text-white border-danger');
+        }
     };
-    
+
     recognition.onerror = function(event) {
-        console.error(event.error);
+        console.error('Speech recognition error:', event.error);
+        if (event.error === 'not-allowed') {
+            alert('Microphone permission denied. Please allow microphone access in your browser.');
+        }
         stopRecording();
+    };
+
+    recognition.onend = function() {
+        if (isRecording) {
+            clearInterval(activeVoiceTimer);
+            isRecording = false;
+            resetVoiceBtn(btn);
+            setVoiceStatus(qId, '', '');
+            activeRecorder = null;
+            activeBtn = null;
+            activeQId = null;
+        }
     };
 
     activeRecorder = recognition;
@@ -109,65 +188,85 @@ function startBrowserSTT(btn, textarea) {
 }
 
 // Approach B: Groq API Backend STT
-async function startGroqSTT(btn, textarea) {
+async function startGroqSTT(btn, textarea, qId) {
     try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        activeStream = stream;
         const mediaRecorder = new MediaRecorder(stream);
         audioChunks = [];
-        
+
         mediaRecorder.ondataavailable = event => {
-            audioChunks.push(event.data);
+            if (event.data && event.data.size > 0) {
+                audioChunks.push(event.data);
+            }
         };
-        
+
         mediaRecorder.onstop = async () => {
+            clearInterval(activeVoiceTimer);
+            if (activeStream) {
+                activeStream.getTracks().forEach(t => t.stop());
+                activeStream = null;
+            }
             btn.innerHTML = '⏳ Processing...';
             btn.disabled = true;
-            
+            setVoiceStatus(qId, '⏳ Transcribing audio...', 'text-bg-warning text-dark border-warning');
+
             const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
             const formData = new FormData();
             formData.append('audio', audioBlob, 'recording.webm');
-            
+
             try {
                 const res = await fetch('/interview/transcribe', {
                     method: 'POST',
                     body: formData
                 });
                 const data = await res.json();
-                if(res.ok && data.text) {
-                    textarea.value += (textarea.value ? ' ' : '') + data.text;
+                if (res.ok && data.text) {
+                    appendVoiceText(textarea, data.text);
+                    setVoiceStatus(qId, '✅ Voice added', 'text-bg-success text-white border-success');
+                    setTimeout(() => setVoiceStatus(qId, '', ''), 2500);
                 } else {
+                    setVoiceStatus(qId, '', '');
                     alert('Error: ' + (data.error || 'Failed to transcribe via Groq'));
                 }
             } catch (e) {
+                setVoiceStatus(qId, '', '');
                 alert('Transcription failed: ' + e.message);
             }
-            
-            btn.innerHTML = '🎤 Record';
-            btn.classList.replace('btn-danger', 'btn-outline-danger');
-            btn.disabled = false;
+
+            resetVoiceBtn(btn);
+            activeRecorder = null;
+            activeBtn = null;
+            activeQId = null;
         };
-        
+
         mediaRecorder.start();
         activeRecorder = mediaRecorder;
         isRecording = true;
         btn.innerHTML = '⏹ Stop';
-        btn.classList.replace('btn-outline-danger', 'btn-danger');
+        btn.classList.remove('btn-outline-danger');
+        btn.classList.add('btn-danger');
+        startVoiceTicker(qId, '🔴 Recording');
     } catch (err) {
-        alert("Microphone access denied or error occurred.");
+        alert("Microphone access denied or unavailable.");
+        activeBtn = null;
+        activeQId = null;
     }
 }
 
 function stopRecording() {
+    clearInterval(activeVoiceTimer);
     isRecording = false;
     if (sttApproach === 'browser' && activeRecorder) {
-        activeRecorder.stop();
-        activeBtn.innerHTML = '🎤 Record';
-        activeBtn.classList.replace('btn-danger', 'btn-outline-danger');
+        try { activeRecorder.stop(); } catch (_) {}
+        resetVoiceBtn(activeBtn);
+        if (activeQId !== null) setVoiceStatus(activeQId, '', '');
+        activeRecorder = null;
+        activeBtn = null;
+        activeQId = null;
     } else if (activeRecorder && activeRecorder.state !== 'inactive') {
         activeRecorder.stop();
     }
-    activeRecorder = null;
-    activeBtn = null;
 }
 
 (function initExamProgressAndDraft() {
